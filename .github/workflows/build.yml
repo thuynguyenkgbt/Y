@@ -1,7 +1,7 @@
 name: Build APK
 on:
   push:
-    branches: main]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: write
@@ -112,6 +112,8 @@ jobs:
           import android.content.Intent
           import android.graphics.Color
           import android.graphics.PixelFormat
+          import android.graphics.Typeface
+          import android.graphics.drawable.GradientDrawable
           import android.media.projection.MediaProjectionManager
           import android.net.Uri
           import android.os.Build
@@ -124,12 +126,12 @@ jobs:
           import android.text.TextWatcher
           import android.view.Gravity
           import android.view.View
-          import android.view.ViewGroup
           import android.view.WindowManager
           import android.widget.AdapterView
           import android.widget.ArrayAdapter
           import android.widget.Button
           import android.widget.EditText
+          import android.widget.HorizontalScrollView
           import android.widget.LinearLayout
           import android.widget.ScrollView
           import android.widget.SeekBar
@@ -221,6 +223,60 @@ jobs:
                   root.addView(e)
               }
 
+              private fun pillGroup(parent: LinearLayout, title: String, options: Array<String>, key: String, def: Int) {
+                  val tv = TextView(this)
+                  tv.text = title
+                  tv.setTextColor(Color.parseColor("#334155"))
+                  tv.textSize = 14f
+                  tv.setPadding(0, dp(10), 0, dp(6))
+                  parent.addView(tv)
+
+                  val hsv = HorizontalScrollView(this)
+                  hsv.isHorizontalScrollBarEnabled = false
+                  val row = LinearLayout(this)
+                  row.orientation = LinearLayout.HORIZONTAL
+                  hsv.addView(row)
+                  parent.addView(hsv)
+
+                  val cur = sp.getInt(key, def)
+                  val pills = ArrayList<TextView>()
+                  fun refresh(sel: Int) {
+                      pills.forEachIndexed { idx, v ->
+                          val bg = GradientDrawable()
+                          bg.cornerRadius = dp(14).toFloat()
+                          if (idx == sel) {
+                              bg.setColor(Color.parseColor("#0D6EFD"))
+                              v.setTextColor(Color.WHITE)
+                              v.setTypeface(null, Typeface.BOLD)
+                          } else {
+                              bg.setColor(Color.parseColor("#F1F5F9"))
+                              v.setTextColor(Color.parseColor("#0F172A"))
+                              v.setTypeface(null, Typeface.NORMAL)
+                          }
+                          v.background = bg
+                      }
+                  }
+                  options.forEachIndexed { idx, txt ->
+                      val v = TextView(this)
+                      v.text = txt
+                      v.textSize = 14f
+                      v.setPadding(dp(14), dp(8), dp(14), dp(8))
+                      val lp = LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.WRAP_CONTENT,
+                          LinearLayout.LayoutParams.WRAP_CONTENT
+                      )
+                      lp.setMargins(0, 0, dp(8), 0)
+                      v.layoutParams = lp
+                      v.setOnClickListener {
+                          sp.edit().putInt(key, idx).apply()
+                          refresh(idx)
+                      }
+                      pills.add(v)
+                      row.addView(v)
+                  }
+                  refresh(cur)
+              }
+
               override fun onCreate(s: Bundle?) {
                   super.onCreate(s)
                   sp = getSharedPreferences("d", 0)
@@ -267,6 +323,37 @@ jobs:
                   root.addView(btn("Xem vùng quét (5 giây)") { previewBox() })
                   root.addView(label("Vị trí bản dịch"))
                   root.addView(spinner(arrayOf("Ngay trên vùng quét", "Đầu màn hình"), "pos"))
+
+                  // --- Mục Hiển thị phụ đề (phía trên Bước 4) ---
+                  val card = LinearLayout(this)
+                  card.orientation = LinearLayout.VERTICAL
+                  val cbg = GradientDrawable()
+                  cbg.cornerRadius = dp(16).toFloat()
+                  cbg.setColor(Color.WHITE)
+                  card.background = cbg
+                  card.setPadding(dp(14), dp(12), dp(14), dp(14))
+                  val clp = LinearLayout.LayoutParams(
+                      LinearLayout.LayoutParams.MATCH_PARENT,
+                      LinearLayout.LayoutParams.WRAP_CONTENT
+                  )
+                  clp.setMargins(0, dp(14), 0, dp(10))
+                  card.layoutParams = clp
+                  root.addView(card)
+
+                  val cTitle = TextView(this)
+                  cTitle.text = "Hiển thị phụ đề"
+                  cTitle.setTextColor(Color.BLACK)
+                  cTitle.textSize = 18f
+                  cTitle.setTypeface(null, Typeface.BOLD)
+                  card.addView(cTitle)
+
+                  pillGroup(card, "Font chữ", arrayOf("Mặc định", "Không chân", "Có chân", "Đậm"), "font", 0)
+                  pillGroup(card, "Màu chữ", arrayOf("Trắng", "Vàng", "Xanh nhạt"), "color", 2)
+                  pillGroup(card, "Viền chữ đen", arrayOf("Bật", "Tắt"), "stroke", 0)
+                  pillGroup(card, "Nền sau chữ", arrayOf("Bật", "Tắt"), "bg", 1)
+                  pillGroup(card, "Song ngữ (câu gốc nhỏ phía trên bản dịch)", arrayOf("Bật", "Tắt"), "bilingual", 1)
+                  pillGroup(card, "Nút nổi Bật/Tắt trên màn hình", arrayOf("Bật", "Tắt"), "fab", 0)
+
                   root.addView(label("Bước 4: Bắt đầu"))
                   root.addView(btn("▶ Bắt đầu dịch") { start() })
                   root.addView(btn("■ Dừng") {
@@ -374,8 +461,12 @@ jobs:
           import android.content.Intent
           import android.content.pm.ServiceInfo
           import android.graphics.Bitmap
+          import android.graphics.Canvas
           import android.graphics.Color
+          import android.graphics.Paint
           import android.graphics.PixelFormat
+          import android.graphics.RectF
+          import android.graphics.Typeface
           import android.graphics.drawable.Icon
           import android.hardware.display.DisplayManager
           import android.hardware.display.VirtualDisplay
@@ -390,9 +481,14 @@ jobs:
           import android.os.Handler
           import android.os.IBinder
           import android.os.Looper
+          import android.text.SpannableStringBuilder
+          import android.text.Spanned
+          import android.text.style.RelativeSizeSpan
           import android.util.DisplayMetrics
           import android.view.Gravity
+          import android.view.MotionEvent
           import android.view.View
+          import android.view.ViewConfiguration
           import android.view.WindowManager
           import android.widget.TextView
           import android.widget.Toast
@@ -423,6 +519,8 @@ jobs:
               private var ir: ImageReader? = null
               private var rec: TextRecognizer? = null
               private var ov: TextView? = null
+              private var fab: View? = null
+              private var fabLp: WindowManager.LayoutParams? = null
               private lateinit var wm: WindowManager
               private val translators = HashMap<String, Translator>()
               private var w = 0
@@ -435,21 +533,32 @@ jobs:
               private var script = 0
               private var tgt = "vi"
               private var last = ""
+              private var lastOrig = ""
               private var empty = 0
               private var busy = false
               @Volatile
               private var running = false
+              @Volatile
+              private var active = true
               private var mode = 0
               private var apiBase = "https://api.openai.com/v1"
               private var apiKey = ""
               private var model = "whisper-1"
               private var langHint = ""
               private var chunk = 6
+              private var fontMode = 0
+              private var colorMode = 2
+              private var strokeOn = true
+              private var bgOn = false
+              private var bilingual = false
+              private var fabEnabled = true
               private var audio: AudioRecord? = null
               private val exec = Executors.newSingleThreadExecutor()
-              private val hideR = Runnable { show("") }
+              private val hideR = Runnable { show("", "") }
 
               override fun onBind(i: Intent?): IBinder? = null
+
+              private fun dp(n: Int): Int = (n * resources.displayMetrics.density).toInt()
 
               private fun fg() {
                   val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -505,6 +614,13 @@ jobs:
                   model = (sp.getString("am", "whisper-1") ?: "whisper-1").trim()
                   langHint = (sp.getString("al", "") ?: "").trim()
                   chunk = sp.getInt("chunk", 6)
+                  fontMode = sp.getInt("font", 0)
+                  colorMode = sp.getInt("color", 2)
+                  strokeOn = sp.getInt("stroke", 0) == 0
+                  bgOn = sp.getInt("bg", 1) == 0
+                  bilingual = sp.getInt("bilingual", 1) == 0
+                  fabEnabled = sp.getInt("fab", 0) == 0
+                  active = true
                   rec = when (script) {
                       1 -> TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
                       2 -> TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
@@ -518,10 +634,12 @@ jobs:
                       ir = reader
                       vd = p.createVirtualDisplay("cap", w, hh, dpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.surface, null, null)
                       makeOverlay()
+                      makeFab()
                       running = true
                       h.postDelayed(tick, 1000)
                   } else {
                       makeOverlay()
+                      makeFab()
                       running = true
                       startAudio()
                   }
@@ -537,15 +655,40 @@ jobs:
                   dpi = dm.densityDpi
               }
 
+              private fun applyStyle(t: TextView) {
+                  t.typeface = when (fontMode) {
+                      1 -> Typeface.create("sans-serif", Typeface.NORMAL)
+                      2 -> Typeface.SERIF
+                      3 -> Typeface.DEFAULT_BOLD
+                      else -> Typeface.DEFAULT
+                  }
+                  val col = when (colorMode) {
+                      1 -> Color.parseColor("#FFEB3B")
+                      2 -> Color.parseColor("#81D4FA")
+                      else -> Color.WHITE
+                  }
+                  t.setTextColor(col)
+                  t.textSize = sz.toFloat()
+                  if (strokeOn) {
+                      t.setShadowLayer(5f, 0f, 0f, Color.BLACK)
+                  } else {
+                      t.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
+                  }
+                  if (bgOn) {
+                      t.setBackgroundColor(0xCC000000.toInt())
+                      t.setPadding(24, 10, 24, 10)
+                  } else {
+                      t.background = null
+                      t.setPadding(24, 4, 24, 4)
+                  }
+              }
+
               private fun makeOverlay() {
                   val t = TextView(this)
-                  t.setTextColor(Color.WHITE)
-                  t.textSize = sz.toFloat()
-                  t.setBackgroundColor(0xCC000000.toInt())
-                  t.setPadding(24, 10, 24, 10)
                   t.gravity = Gravity.CENTER
-                  t.maxLines = 4
+                  t.maxLines = 5
                   t.visibility = View.GONE
+                  applyStyle(t)
                   ov = t
                   val lp = WindowManager.LayoutParams(
                       WindowManager.LayoutParams.MATCH_PARENT,
@@ -556,6 +699,116 @@ jobs:
                   )
                   place(lp)
                   wm.addView(t, lp)
+              }
+
+              private fun makeFab() {
+                  if (!fabEnabled) return
+                  val v = FabIconView(this)
+                  val lp = WindowManager.LayoutParams(
+                      dp(54),
+                      dp(54),
+                      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                      PixelFormat.TRANSLUCENT
+                  )
+                  lp.gravity = Gravity.TOP or Gravity.START
+                  val sp = getSharedPreferences("d", 0)
+                  val sx = sp.getInt("fabX", -1)
+                  val sy = sp.getInt("fabY", -1)
+                  if (sx < 0 || sy < 0) {
+                      lp.x = w - dp(64)
+                      lp.y = hh / 2
+                  } else {
+                      lp.x = sx.coerceIn(0, Math.max(0, w - dp(54)))
+                      lp.y = sy.coerceIn(0, Math.max(0, hh - dp(54)))
+                  }
+                  fab = v
+                  fabLp = lp
+                  v.alpha = if (active) 1f else 0.4f
+                  val slop = ViewConfiguration.get(this).scaledTouchSlop
+                  v.setOnTouchListener { vw, e ->
+                      when (e.action) {
+                          MotionEvent.ACTION_DOWN -> {
+                              downRawX = e.rawX
+                              downRawY = e.rawY
+                              startX = lp.x
+                              startY = lp.y
+                              moved = false
+                              true
+                          }
+                          MotionEvent.ACTION_MOVE -> {
+                              val dx = e.rawX - downRawX
+                              val dy = e.rawY - downRawY
+                              if (Math.abs(dx) > slop || Math.abs(dy) > slop) moved = true
+                              lp.x = (startX + dx).toInt().coerceIn(0, Math.max(0, w - vw.width))
+                              lp.y = (startY + dy).toInt().coerceIn(0, Math.max(0, hh - vw.height))
+                              wm.updateViewLayout(vw, lp)
+                              true
+                          }
+                          MotionEvent.ACTION_UP -> {
+                              if (!moved) {
+                                  toggleActive(vw)
+                              } else {
+                                  getSharedPreferences("d", 0).edit().putInt("fabX", lp.x).putInt("fabY", lp.y).apply()
+                              }
+                              true
+                          }
+                          else -> false
+                      }
+                  }
+                  wm.addView(v, lp)
+              }
+
+              private var downRawX = 0f
+              private var downRawY = 0f
+              private var startX = 0
+              private var startY = 0
+              private var moved = false
+
+              private fun toggleActive(v: View) {
+                  active = !active
+                  v.alpha = if (active) 1f else 0.4f
+                  if (!active) {
+                      show("", "")
+                      h.removeCallbacks(hideR)
+                      Toast.makeText(this, "Đã tắt dịch", Toast.LENGTH_SHORT).show()
+                  } else {
+                      Toast.makeText(this, "Đã bật dịch", Toast.LENGTH_SHORT).show()
+                  }
+              }
+
+              inner class FabIconView(context: Context) : View(context) {
+                  private val pCircle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                      color = Color.WHITE
+                      setShadowLayer(6f, 0f, 3f, 0x55000000)
+                  }
+                  private val pGreen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                      color = Color.parseColor("#00A843")
+                      style = Paint.Style.STROKE
+                      strokeWidth = dp(3).toFloat()
+                  }
+                  private val pText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                      color = Color.parseColor("#00A843")
+                      textAlign = Paint.Align.CENTER
+                      typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                      textSize = dp(18).toFloat()
+                  }
+                  private val rect = RectF()
+
+                  override fun onDraw(canvas: Canvas) {
+                      val cx = width / 2f
+                      val cy = height / 2f
+                      val r = Math.min(width, height) / 2f - dp(3)
+                      canvas.drawCircle(cx, cy, r, pCircle)
+
+                      val half = dp(12)
+                      rect.set(cx - half, cy - half, cx + half, cy + half)
+                      canvas.drawRoundRect(rect, dp(4).toFloat(), dp(4).toFloat(), pGreen)
+
+                      val fm = pText.fontMetrics
+                      val ty = cy - (fm.ascent + fm.descent) / 2f
+                      canvas.drawText("A", cx, ty, pText)
+                  }
               }
 
               private fun place(lp: WindowManager.LayoutParams) {
@@ -592,10 +845,12 @@ jobs:
               private val tick = object : Runnable {
                   override fun run() {
                       if (!running) return
-                      try {
-                          grab()
-                      } catch (e: Exception) {
-                          busy = false
+                      if (active) {
+                          try {
+                              grab()
+                          } catch (e: Exception) {
+                              busy = false
+                          }
                       }
                       h.postDelayed(this, 900)
                   }
@@ -630,10 +885,14 @@ jobs:
               }
 
               private fun onText(t: String) {
+                  if (!active) {
+                      busy = false
+                      return
+                  }
                   if (t.length < 2) {
                       empty++
                       if (empty >= 3) {
-                          show("")
+                          show("", "")
                           last = ""
                       }
                       busy = false
@@ -645,6 +904,7 @@ jobs:
                       return
                   }
                   last = t
+                  lastOrig = t
                   val fixed = when (script) {
                       1 -> "zh"
                       2 -> "ja"
@@ -653,20 +913,20 @@ jobs:
                   }
                   if (fixed.isNotEmpty()) {
                       trText(t, fixed) { o ->
-                          show(o)
+                          show(o, t)
                           busy = false
                       }
                   } else {
                       LanguageIdentification.getClient().identifyLanguage(t)
                           .addOnSuccessListener { c ->
                               trText(t, if (c == "und") "en" else c) { o ->
-                                  show(o)
+                                  show(o, t)
                                   busy = false
                               }
                           }
                           .addOnFailureListener {
                               trText(t, "en") { o ->
-                                  show(o)
+                                  show(o, t)
                                   busy = false
                               }
                           }
@@ -696,7 +956,6 @@ jobs:
                       .addOnFailureListener { cb("(Chưa tải được gói dịch, hãy bật mạng)") }
               }
 
-              // ----- Nghe giọng nói: thu âm thanh đang phát, gửi lên OpenAI Whisper -----
               private fun toast(t: String) {
                   h.post { Toast.makeText(this, t, Toast.LENGTH_LONG).show() }
               }
@@ -748,6 +1007,16 @@ jobs:
                       var cnt = 0L
                       val target = 16000 * 2 * chunk
                       while (running) {
+                          if (!active) {
+                              pcm.reset()
+                              energy = 0
+                              cnt = 0
+                              try {
+                                  Thread.sleep(100)
+                              } catch (e: Exception) {
+                              }
+                              continue
+                          }
                           val n = ar.read(buf, 0, buf.size)
                           if (n <= 0) {
                               try {
@@ -771,7 +1040,10 @@ jobs:
                               val avg = if (cnt > 0) energy / cnt else 0L
                               energy = 0
                               cnt = 0
-                              if (avg > 150) exec.execute { sendChunk(bytes) }
+                              if (avg > 150) exec.execute {
+                                  sendChunk(bytes)
+                                  Unit
+                              }
                           }
                       }
                   }.start()
@@ -808,7 +1080,7 @@ jobs:
                       }
                   } catch (e: Exception) {
                       h.post {
-                          show("(Lỗi kết nối: " + (e.message ?: "") + ")")
+                          show("(Lỗi kết nối: " + (e.message ?: "") + ")", "")
                           h.removeCallbacks(hideR)
                           h.postDelayed(hideR, 4000)
                           Unit
@@ -842,7 +1114,7 @@ jobs:
                   val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
                   if (code !in 200..299) {
                       h.post {
-                          show("(Lỗi API " + code + ")")
+                          show("(Lỗi API " + code + ")", "")
                           h.removeCallbacks(hideR)
                           h.postDelayed(hideR, 5000)
                           Unit
@@ -853,8 +1125,10 @@ jobs:
               }
 
               private fun onAudioText(t: String) {
+                  if (!active) return
+                  lastOrig = t
                   val done: (String) -> Unit = { o ->
-                      show(o)
+                      show(o, t)
                       h.removeCallbacks(hideR)
                       h.postDelayed(hideR, chunk * 1000L + 3000L)
                       Unit
@@ -868,14 +1142,23 @@ jobs:
                   }
               }
 
-              private fun show(s: String) {
+              private fun show(s: String, orig: String = lastOrig) {
                   val t = ov ?: return
                   if (s.isEmpty()) {
                       t.visibility = View.GONE
+                      return
+                  }
+                  if (bilingual && orig.isNotEmpty() && orig != s) {
+                      val ssb = SpannableStringBuilder()
+                      ssb.append(orig)
+                      ssb.setSpan(RelativeSizeSpan(0.72f), 0, orig.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                      ssb.append("\n")
+                      ssb.append(s)
+                      t.text = ssb
                   } else {
                       t.text = s
-                      t.visibility = View.VISIBLE
                   }
+                  t.visibility = View.VISIBLE
               }
 
               override fun onDestroy() {
@@ -883,6 +1166,10 @@ jobs:
                   h.removeCallbacksAndMessages(null)
                   try {
                       ov?.let { wm.removeView(it) }
+                  } catch (e: Exception) {
+                  }
+                  try {
+                      fab?.let { wm.removeView(it) }
                   } catch (e: Exception) {
                   }
                   try {
